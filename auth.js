@@ -1,8 +1,8 @@
 // --- Lumistar Authentication System v2 (Updated with Viewer Passwords) ---
 
 // SHA-256 hashes of the secret codes (not the codes themselves)
-const ADMIN_CODE_HASH  = "42cee7a78483609536483f7ccf6f393425e5f0305b7050903ca6d523e20d276d";
-const JUNIOR_CODE_HASH = "0db78dbffd6a901db82e5fd73ef315d1fa4f82190fd183f38813e3d4e609d4fb";
+const ADMIN_CODE_HASH  = "2ee7303086048e3f035f97b34fd29e6e4a748adb6b6607d985999833f8d03154";
+const JUNIOR_CODE_HASH = "2963c5ba8e60b40901c22813a15aad490758fdee22c3e5b10583a9cf68be7486";
 
 // Can Admin delete any journalist's news? (true / false)
 const ADMIN_CAN_DELETE_ALL = true;
