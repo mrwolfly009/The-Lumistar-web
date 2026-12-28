@@ -122,6 +122,7 @@ body {
     align-items: center;
     font-weight: bold;
 }
+
 /* Newspaper image-ke black and white korar jonno */
 img {
     filter: grayscale(100%);
@@ -158,6 +159,7 @@ img { filter: grayscale(100%); border: 1px solid #000; }
     line-height: 1.6;
     margin-top: 10px;
 }
+
 /* Update CSS (style.css) */
 .skeleton-card {
     background-color: #f7efe6; /* Darker beige/brownish card background */
@@ -200,6 +202,7 @@ img { filter: grayscale(100%); border: 1px solid #000; }
     0% { background-position: 200% 0; }
     100% { background-position: -200% 0; }
 }
+
 #weather-section {
     font-family: 'Courier New', monospace;
     font-size: 14px;
@@ -238,36 +241,56 @@ img { filter: grayscale(100%); border: 1px solid #000; }
     letter-spacing: 1px;
 }
 
+/* Mobile / Tablet fallback (below PC) */
+.lumi-newspaper-cols {
+    display: block;
+    width: 100%;
+}
+
+.lumi-news-col {
+    width: 100%;
+}
+
 /* ==========================================================
-   DESKTOP VIEW OPTIMIZATIONS (3-Column Layout & Ad Banner Fix)
+   PC VIEW OPTIMIZATIONS (4-Column Newspaper Flow & Ad Banner Fix)
    ========================================================== */
-@media screen and (min-width: 768px) {
+@media screen and (min-width: 1024px) {
     .newspaper-container {
-        max-width: 900px !important;
+        max-width: 1320px !important;
         padding: 30px !important;
     }
 
-    /* Header-er ad banner-er size desktop-e control rakhar jonno */
+    /* Header-er ad banner-er size PC-te control rakhar jonno */
     #adBannerContainer img {
         max-height: 900px !important;
         object-fit: cover !important;
         width: 100% !important;
     }
 
-    /* News feed ke 3 ta column-e vag kora (Masonry newspaper style) */
+    /* News feed ke 4 ta vertical column-e pasha-pashi vag kora */
     #newsFeed {
         display: block !important;
-        column-count: 3 !important;
-        column-gap: 15px !important;
+        column-count: 1 !important;
         width: 100% !important;
     }
 
-    /* Proti ti news item ebong desktop ad card-er sizing */
-    .news-item, #desktopAdCard {
-        break-inside: avoid !important;
-        display: inline-block !important;
+    .lumi-newspaper-cols {
+        display: flex !important;
+        align-items: flex-start !important;
+        gap: 18px !important;
         width: 100% !important;
-        margin-bottom: 15px !important;
+    }
+
+    .lumi-news-col {
+        flex: 1 1 0 !important;
+        min-width: 0 !important;
+    }
+
+    .lumi-news-col .news-item,
+    #desktopAdCard {
+        display: block !important;
+        width: 100% !important;
+        margin-bottom: 24px !important;
         box-sizing: border-box !important;
     }
 }
