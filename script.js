@@ -1,4 +1,4 @@
-// ===== The Lumistar - script.js (v3.1) =====
+// ===== The Lumistar - script.js (v3.2 - 4-Col PC Newspaper Flow) =====
 // NOTE: auth.js must be loaded BEFORE this file.
 
 const firebaseConfig = {
@@ -481,7 +481,113 @@ function initNewsListener() {
     });
 }
 
-// 4. Optimized Main Render Function
+// Build single news article element (unchanged markup & features)
+function buildNewsArticle(item, isJournalistPage) {
+    const safeId = escapeHtml(item.id);
+    const art = document.createElement('article');
+    art.className = 'news-item';
+
+    let delBtn = '';
+    if (isJournalistPage) {
+        if (canDelete(item)) {
+            delBtn = `<button onclick="del('${safeId}')" style="background:none; border:1px solid #000; cursor:pointer; font-weight:bold; color:red;">[X]</button>`;
+        } else {
+            delBtn = `<span style="font-size:0.7rem; font-style:italic; color:#666;">(Protected)</span>`;
+        }
+    }
+
+    const content = String(item.content || '');
+    let firstLetter = content.charAt(0);
+    let restOfContent = content.slice(1);
+    const banglaKar = /^[\u09BE-\u09CC\u09D7]/;
+    if (restOfContent.length > 0 && banglaKar.test(restOfContent.charAt(0))) {
+        firstLetter += restOfContent.charAt(0);
+        restOfContent = restOfContent.slice(1);
+    }
+    const restHtml = parseMarkdown(restOfContent);
+
+    const imgSrc = safeImageUrl(item.img);
+    const reporterHtml = item.reporter
+        ? `<div style="text-align: right; font-size: 0.8rem; font-style: italic; font-weight: bold; margin-top: 10px;">-- Reported by ${escapeHtml(item.reporter)}</div>`
+        : '';
+
+    const commentsObj = item.comments || {};
+    const commentsList = Object.keys(commentsObj).map(function (commentId) {
+        return Object.assign({ id: commentId }, commentsObj[commentId]);
+    });
+
+    art.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h2 style="margin:0; font-family:serif;">${escapeHtml(item.title)}</h2>
+            ${delBtn}
+        </div>
+        <p style="text-align:right; font-size:0.8rem; margin:5px 0; font-style: italic;">Pub: ${escapeHtml(item.date || '')}</p>
+        ${imgSrc ? `<img src="${escapeHtml(imgSrc)}" loading="lazy" decoding="async" style="width:100%; border:1px solid #000; margin:10px 0;">` : ''}
+        <p style="text-align:justify; line-height:1.6; font-size: 1.05rem;">
+            <span class="drop-cap">${escapeHtml(firstLetter)}</span>${restHtml}
+        </p>
+        ${reporterHtml}
+
+        <div style="display: flex; align-items: center; gap: 10px; margin-top: 15px; border-top: 1px dashed #ccc; padding-top: 10px;">
+            <button onclick="voteNews('${safeId}', 'up')" style="background: #e0f2fe; border: 1px solid #0284c7; color: #0284c7; padding: 6px 14px; cursor: pointer; border-radius: 4px; font-weight: bold; display: flex; align-items: center; gap: 5px;">
+                ▲ <span>${item.upVotes}</span>
+            </button>
+            <button onclick="voteNews('${safeId}', 'down')" style="background: #ffe4e6; border: 1px solid #e11d48; color: #e11d48; padding: 6px 14px; cursor: pointer; border-radius: 4px; font-weight: bold; display: flex; align-items: center; gap: 5px;">
+                ▼ <span>${item.downVotes}</span>
+            </button>
+            <button onclick="toggleCommentSection('${safeId}')" style="background: #fdfbf7; border: 1px solid #000; color: #000; padding: 6px 14px; cursor: pointer; border-radius: 4px; font-weight: bold; display: flex; align-items: center; gap: 5px;">
+                <i class="fa-solid fa-comment"></i> <span>${commentsList.length}</span>
+            </button>
+
+            <button onclick="shareArticle('${safeId}', '${escapeHtml(item.title)}')" style="background: #fdfbf7; border: 1px solid #000; color: #000; padding: 6px 14px; cursor: pointer; border-radius: 4px; font-weight: bold; display: flex; align-items: center; gap: 5px;">
+                <i class="fa-solid fa-share-nodes"></i> Share
+            </button>
+        </div>
+
+        <div id="comment-box-${safeId}" style="margin-top: 15px; background: #fdfbf7; padding: 12px; border: 1px solid #000; box-shadow: 2px 2px 0px rgba(0,0,0,0.8); display: none;">
+            <h4 style="margin: 0 0 10px 0; font-size: 0.85rem; text-transform: uppercase; border-bottom: 1px solid #000; padding-bottom: 5px; font-family: serif;">
+                <i class="fa-solid fa-comment" style="margin-right: 5px;"></i> COMMENTS (${commentsList.length})
+            </h4>
+
+            <div style="display: flex; gap: 5px; margin-bottom: 10px;">
+                <input type="text" id="comment-input-${safeId}" maxlength="${LUMI_LIMITS.comment}" placeholder="Write a comment as ${escapeHtml(currentUser)}..." style="flex: 1; padding: 6px; border: 1px solid #000; background: #fff; font-size: 0.85rem;">
+                <button onclick="addComment('${safeId}')" style="background: #000; color: #fff; border: 1px solid #000; padding: 6px 12px; cursor: pointer; font-size: 0.8rem; font-weight: bold; text-transform: uppercase;">SEND</button>
+            </div>
+
+            <div style="max-height: 250px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;">
+                ${commentsList.length === 0 ? '<p style="font-size:0.8rem; font-style:italic; color:#555; margin:5px 0;">No comments yet. Be the first one!</p>' : ''}
+                ${commentsList.map(function (c) {
+                    const safeCid = escapeHtml(c.id);
+                    const repliesList = Object.values(c.replies || {});
+                    return `
+                        <div style="background: #fff; border: 1px solid #000; padding: 8px;">
+                            <strong style="font-size: 0.8rem; color: #000; font-family: serif;">${escapeHtml(c.author)}:</strong>
+                            <p style="font-size: 0.85rem; color: #222; margin: 4px 0;">${escapeHtml(c.text)}</p>
+
+                            <div style="margin-left: 15px; margin-top: 6px; display: flex; flex-direction: column; gap: 4px; border-left: 2px solid #ccc; padding-left: 8px;">
+                                ${repliesList.map(function (r) {
+                                    return `
+                                    <div style="background: #f9f9f9; border: 1px solid #ddd; padding: 4px 6px;">
+                                        <strong style="font-size: 0.75rem; color: #333;">${escapeHtml(r.author)}:</strong>
+                                        <span style="font-size: 0.8rem; color: #444;">${escapeHtml(r.text)}</span>
+                                    </div>`;
+                                }).join('')}
+                            </div>
+
+                            <div style="display: flex; gap: 4px; margin-top: 6px;">
+                                <input type="text" id="reply-input-${safeCid}" maxlength="${LUMI_LIMITS.reply}" placeholder="Reply to ${escapeHtml(c.author)}..." style="flex: 1; padding: 4px; border: 1px solid #000; background: #fff; font-size: 0.75rem;">
+                                <button onclick="addReply('${safeId}', '${safeCid}')" style="background: #000; color: #fff; border: 1px solid #000; padding: 4px 8px; cursor: pointer; font-size: 0.7rem; font-weight: bold; text-transform: uppercase;">REPLY</button>
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        </div>
+    `;
+    return art;
+}
+
+// 4. Optimized Main Render Function (4-column round-robin on PC >= 1024px)
 function processAndRenderNews() {
     const feed = document.getElementById('newsFeed');
     if (!feed) return;
@@ -555,121 +661,57 @@ function processAndRenderNews() {
     sortedNewsKeys = currentList.map(function (item) { return item.id; });
 
     const uiState = captureUiState();
-    const fragment = document.createDocumentFragment();
+    const isDesktop = window.innerWidth >= 1024;
 
-    sortedNewsKeys.forEach(function (id) {
-        const item = currentList.find(function(x) { return x.id === id; });
-        if (!item) return;
+    if (isDesktop) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'lumi-newspaper-cols';
 
-        const safeId = escapeHtml(item.id);
-        const art = document.createElement('article');
-        art.className = 'news-item';
-
-        let delBtn = '';
-        if (isJournalistPage) {
-            if (canDelete(item)) {
-                delBtn = `<button onclick="del('${safeId}')" style="background:none; border:1px solid #000; cursor:pointer; font-weight:bold; color:red;">[X]</button>`;
-            } else {
-                delBtn = `<span style="font-size:0.7rem; font-style:italic; color:#666;">(Protected)</span>`;
-            }
-        }
-
-        const content = String(item.content || '');
-        let firstLetter = content.charAt(0);
-        let restOfContent = content.slice(1);
-        const banglaKar = /^[\u09BE-\u09CC\u09D7]/;
-        if (restOfContent.length > 0 && banglaKar.test(restOfContent.charAt(0))) {
-            firstLetter += restOfContent.charAt(0);
-            restOfContent = restOfContent.slice(1);
-        }
-        const restHtml = parseMarkdown(restOfContent);
-
-        const imgSrc = safeImageUrl(item.img);
-        const reporterHtml = item.reporter
-            ? `<div style="text-align: right; font-size: 0.8rem; font-style: italic; font-weight: bold; margin-top: 10px;">-- Reported by ${escapeHtml(item.reporter)}</div>`
-            : '';
-
-        const commentsObj = item.comments || {};
-        const commentsList = Object.keys(commentsObj).map(function (commentId) {
-            return Object.assign({ id: commentId }, commentsObj[commentId]);
+        const cols = [0, 1, 2, 3].map(function () {
+            const col = document.createElement('div');
+            col.className = 'lumi-news-col';
+            wrapper.appendChild(col);
+            return col;
         });
 
-        art.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <h2 style="margin:0; font-family:serif;">${escapeHtml(item.title)}</h2>
-                ${delBtn}
-            </div>
-            <p style="text-align:right; font-size:0.8rem; margin:5px 0; font-style: italic;">Pub: ${escapeHtml(item.date || '')}</p>
-            ${imgSrc ? `<img src="${escapeHtml(imgSrc)}" loading="lazy" decoding="async" style="width:100%; border:1px solid #000; margin:10px 0;">` : ''}
-            <p style="text-align:justify; line-height:1.6; font-size: 1.05rem;">
-                <span class="drop-cap">${escapeHtml(firstLetter)}</span>${restHtml}
-            </p>
-            ${reporterHtml}
+        sortedNewsKeys.forEach(function (id, index) {
+            const item = currentList.find(function (x) { return x.id === id; });
+            if (!item) return;
 
-            <div style="display: flex; align-items: center; gap: 10px; margin-top: 15px; border-top: 1px dashed #ccc; padding-top: 10px;">
-                <button onclick="voteNews('${safeId}', 'up')" style="background: #e0f2fe; border: 1px solid #0284c7; color: #0284c7; padding: 6px 14px; cursor: pointer; border-radius: 4px; font-weight: bold; display: flex; align-items: center; gap: 5px;">
-                    ▲ <span>${item.upVotes}</span>
-                </button>
-                <button onclick="voteNews('${safeId}', 'down')" style="background: #ffe4e6; border: 1px solid #e11d48; color: #e11d48; padding: 6px 14px; cursor: pointer; border-radius: 4px; font-weight: bold; display: flex; align-items: center; gap: 5px;">
-                    ▼ <span>${item.downVotes}</span>
-                </button>
-                <button onclick="toggleCommentSection('${safeId}')" style="background: #fdfbf7; border: 1px solid #000; color: #000; padding: 6px 14px; cursor: pointer; border-radius: 4px; font-weight: bold; display: flex; align-items: center; gap: 5px;">
-                    <i class="fa-solid fa-comment"></i> <span>${commentsList.length}</span>
-                </button>
+            const art = buildNewsArticle(item, isJournalistPage);
+            cols[index % 4].appendChild(art);
+        });
 
-                <button onclick="shareArticle('${safeId}', '${escapeHtml(item.title)}')" style="background: #fdfbf7; border: 1px solid #000; color: #000; padding: 6px 14px; cursor: pointer; border-radius: 4px; font-weight: bold; display: flex; align-items: center; gap: 5px;">
-                    <i class="fa-solid fa-share-nodes"></i> Share
-                </button>
-            </div>
+        feed.innerHTML = '';
+        feed.appendChild(wrapper);
+    } else {
+        const fragment = document.createDocumentFragment();
+        sortedNewsKeys.forEach(function (id) {
+            const item = currentList.find(function (x) { return x.id === id; });
+            if (!item) return;
 
-            <div id="comment-box-${safeId}" style="margin-top: 15px; background: #fdfbf7; padding: 12px; border: 1px solid #000; box-shadow: 2px 2px 0px rgba(0,0,0,0.8); display: none;">
-                <h4 style="margin: 0 0 10px 0; font-size: 0.85rem; text-transform: uppercase; border-bottom: 1px solid #000; padding-bottom: 5px; font-family: serif;">
-                    <i class="fa-solid fa-comment" style="margin-right: 5px;"></i> COMMENTS (${commentsList.length})
-                </h4>
+            const art = buildNewsArticle(item, isJournalistPage);
+            fragment.appendChild(art);
+        });
 
-                <div style="display: flex; gap: 5px; margin-bottom: 10px;">
-                    <input type="text" id="comment-input-${safeId}" maxlength="${LUMI_LIMITS.comment}" placeholder="Write a comment as ${escapeHtml(currentUser)}..." style="flex: 1; padding: 6px; border: 1px solid #000; background: #fff; font-size: 0.85rem;">
-                    <button onclick="addComment('${safeId}')" style="background: #000; color: #fff; border: 1px solid #000; padding: 6px 12px; cursor: pointer; font-size: 0.8rem; font-weight: bold; text-transform: uppercase;">SEND</button>
-                </div>
-
-                <div style="max-height: 250px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;">
-                    ${commentsList.length === 0 ? '<p style="font-size:0.8rem; font-style:italic; color:#555; margin:5px 0;">No comments yet. Be the first one!</p>' : ''}
-                    ${commentsList.map(function (c) {
-                        const safeCid = escapeHtml(c.id);
-                        const repliesList = Object.values(c.replies || {});
-                        return `
-                            <div style="background: #fff; border: 1px solid #000; padding: 8px;">
-                                <strong style="font-size: 0.8rem; color: #000; font-family: serif;">${escapeHtml(c.author)}:</strong>
-                                <p style="font-size: 0.85rem; color: #222; margin: 4px 0;">${escapeHtml(c.text)}</p>
-
-                                <div style="margin-left: 15px; margin-top: 6px; display: flex; flex-direction: column; gap: 4px; border-left: 2px solid #ccc; padding-left: 8px;">
-                                    ${repliesList.map(function (r) {
-                                        return `
-                                        <div style="background: #f9f9f9; border: 1px solid #ddd; padding: 4px 6px;">
-                                            <strong style="font-size: 0.75rem; color: #333;">${escapeHtml(r.author)}:</strong>
-                                            <span style="font-size: 0.8rem; color: #444;">${escapeHtml(r.text)}</span>
-                                        </div>`;
-                                    }).join('')}
-                                </div>
-
-                                <div style="display: flex; gap: 4px; margin-top: 6px;">
-                                    <input type="text" id="reply-input-${safeCid}" maxlength="${LUMI_LIMITS.reply}" placeholder="Reply to ${escapeHtml(c.author)}..." style="flex: 1; padding: 4px; border: 1px solid #000; background: #fff; font-size: 0.75rem;">
-                                    <button onclick="addReply('${safeId}', '${safeCid}')" style="background: #000; color: #fff; border: 1px solid #000; padding: 4px 8px; cursor: pointer; font-size: 0.7rem; font-weight: bold; text-transform: uppercase;">REPLY</button>
-                                </div>
-                            </div>
-                        `;
-                    }).join('')}
-                </div>
-            </div>
-        `;
-        fragment.appendChild(art);
-    });
-
-    feed.innerHTML = '';
-    feed.appendChild(fragment);
+        feed.innerHTML = '';
+        feed.appendChild(fragment);
+    }
 
     restoreUiState(uiState);
 }
+
+// Re-distribute columns cleanly when switching between mobile/tablet and PC widths
+let lumiLastDesktopMode = (typeof window !== 'undefined') ? (window.innerWidth >= 1024) : false;
+window.addEventListener('resize', function () {
+    const nowDesktop = window.innerWidth >= 1024;
+    if (nowDesktop !== lumiLastDesktopMode) {
+        lumiLastDesktopMode = nowDesktop;
+        if (Object.keys(allNewsCache).length > 0) {
+            processAndRenderNews();
+        }
+    }
+});
 
 function toggleCommentSection(newsId) {
     const box = document.getElementById('comment-box-' + newsId);
