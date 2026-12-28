@@ -192,7 +192,7 @@ function requireLogin(allowedRoles) {
     const s = getSession();
     const roleOk = !allowedRoles || allowedRoles.includes(s.role);
     if (!s.user || !s.role || !roleOk) {
-        window.location.replace("login.html");
+        window.location.replace("index.html");
         return false;
     }
     return true;
@@ -221,6 +221,6 @@ function logout() {
             localStorage.removeItem('userRole');
             localStorage.removeItem('journalistRole');
         } catch (e) {}
-        window.location.replace("login.html");
+        window.location.replace("index.html");
     }
 }
