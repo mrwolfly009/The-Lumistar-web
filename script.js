@@ -676,7 +676,7 @@ function toggleCommentSection(newsId) {
 function voteNews(newsId, type) {
     if (!currentUser || currentUser === 'Anonymous' || currentUser === 'Guest' || lumiRole === 'guest') {
         alert("Vote dite prothome login koro!");
-        window.location.href = "login.html";
+        window.location.href = "index.html";
         return;
     }
 
@@ -699,7 +699,7 @@ function addComment(newsId) {
 
     if (!currentUser || currentUser === 'Anonymous' || currentUser === 'Guest' || lumiRole === 'guest') {
         alert("Comment korte prothome login koro!");
-        window.location.href = "login.html";
+        window.location.href = "index.html";
         return;
     }
 
@@ -731,7 +731,7 @@ function addReply(newsId, commentId) {
 
     if (!currentUser || currentUser === 'Anonymous' || currentUser === 'Guest' || lumiRole === 'guest') {
         alert("Reply korte prothome login koro!");
-        window.location.href = "login.html";
+        window.location.href = "index.html";
         return;
     }
 
@@ -1198,7 +1198,7 @@ function submitFeedback() {
     // গেস্ট চেক: গেস্ট বা আনলগইনড কেউ ফিডব্যাক দিতে পারবে না
     if (!currentUser || currentUser === 'Anonymous' || currentUser === 'Guest' || lumiRole === 'guest') {
         alert("❌ Feedback dite prothome login koro!");
-        window.location.href = "login.html";
+        window.location.href = "index.html";
         return;
     }
 
