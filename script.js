@@ -1,4 +1,4 @@
-// ===== The Lumistar - script.js (v3) =====
+// ===== The Lumistar - script.js (v3.1) =====
 // NOTE: auth.js must be loaded BEFORE this file.
 
 const firebaseConfig = {
@@ -66,7 +66,7 @@ function compressImage(file, onDone, onFail) {
     function drawAndFinish(img) {
         let out = '';
         try {
-            const maxSize = 700;
+            const maxSize = 600;
             let width = img.naturalWidth || img.width;
             let height = img.naturalHeight || img.height;
             if (!width || !height) { onFail('empty image'); return; }
@@ -81,10 +81,10 @@ function compressImage(file, onDone, onFail) {
             canvas.width = width;
             canvas.height = height;
             const ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#ffffff';            // white background for PNG
+            ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, width, height);
             ctx.drawImage(img, 0, 0, width, height);
-            out = canvas.toDataURL('image/jpeg', 0.6);
+            out = canvas.toDataURL('image/jpeg', 0.55);
         } catch (err) {
             onFail('canvas error');
             return;
@@ -104,7 +104,6 @@ function compressImage(file, onDone, onFail) {
         reader.readAsDataURL(file);
     }
 
-    // Try object URL first (light on phone memory), fall back to FileReader
     let objUrl = null;
     try { objUrl = URL.createObjectURL(file); } catch (e) { objUrl = null; }
 
@@ -179,7 +178,6 @@ function publish() {
     const originalText = publishBtn ? publishBtn.innerText : "PUBLISH NEWS";
     setBtn(publishBtn, "VERIFYING & PUBLISHING...", true);
 
-    // Database-level security verification
     db.ref('users/' + lumiUserKey).once('value').then(function(snapshot) {
         const userData = snapshot.val();
         if (!userData || userData.role !== 'journalist') {
@@ -261,7 +259,6 @@ function publishAd() {
     const originalText = uploadBtn ? uploadBtn.innerText : "UPLOAD AD";
     setBtn(uploadBtn, "VERIFYING ADMIN...", true);
 
-    // Database level check for Admin role
     db.ref('users/' + lumiUserKey).once('value').then(function(snapshot) {
         const userData = snapshot.val();
         if (!userData || userData.role !== 'journalist' || userData.journalistRole !== 'admin') {
@@ -323,7 +320,6 @@ function updateAdCountdown() {
     if (counterElem) counterElem.innerText = adTimeLeft + 's';
 }
 
-// Fisher-Yates Shuffle Function for Ads Randomization
 function shuffleArray(array) {
     for (let i = array.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -338,7 +334,6 @@ function initAdsRotation() {
 
     db.ref('portal_ads').on('value', function (snapshot) {
         const data = snapshot.val();
-        // প্রতিবার রিফ্রেশ বা ডাটা লোড হওয়ার সময় অ্যাডগুলো র্যান্ডমাইজ হবে
         adsList = data ? shuffleArray(Object.values(data)) : [];
 
         if (adTimer) { clearInterval(adTimer); adTimer = null; }
@@ -357,12 +352,9 @@ function initAdsRotation() {
                 adTimeLeft--;
                 if (adTimeLeft <= 0) {
                     currentAdIndex = (currentAdIndex + 1) % adsList.length;
-
-                    // একটি সাইকেল সম্পূর্ণ হওয়ার পর (সবগুলো অ্যাড একবার দেখানো শেষ হলে) আবার নতুন করে র্যান্ডমাইজ হবে
                     if (currentAdIndex === 0) {
                         shuffleArray(adsList);
                     }
-
                     showCurrentAd();
                 } else {
                     updateAdCountdown();
@@ -388,10 +380,9 @@ function showCurrentAd() {
     `;
 }
 
-// 3. Who can delete a news item? (Fixed & Cleaned)
+// 3. Who can delete a news item?
 function canDelete(item) {
     if (lumiRole !== 'journalist') return false;
-    // Admin ba nijer post hole sohojei delete korte parbe
     if (journalistRole === 'admin' || item.authorKey === lumiUserKey || item.reporter === currentUser) {
         return true;
     }
@@ -429,7 +420,7 @@ function restoreUiState(state) {
     }
 }
 
-// --- Custom Dropdown & Search Handlers (Optimized Cache Filter) ---
+// --- Custom Dropdown & Search Handlers ---
 function openCustomDropdown(e) {
     if (e) e.stopPropagation();
     const list = document.getElementById('customDropdownList');
@@ -457,15 +448,40 @@ function handleSearchFilter() {
     processAndRenderNews();
 }
 
-// Initial Listener to load cache safely
+// Initial Listener (fast limit + sessionStorage stale-while-revalidate)
 function initNewsListener() {
-    db.ref('news_portal').on('value', function (snapshot) {
+    const feed = document.getElementById('newsFeed');
+    const isJournalistPage = !!document.getElementById('tInput');
+
+    try {
+        const cached = sessionStorage.getItem('lumi_news_cache_v1');
+        if (cached && !isJournalistPage) {
+            allNewsCache = JSON.parse(cached) || {};
+            processAndRenderNews();
+        }
+    } catch (e) {}
+
+    const ref = isJournalistPage
+        ? db.ref('news_portal').orderByChild('timestamp').limitToLast(50)
+        : db.ref('news_portal').orderByChild('timestamp').limitToLast(20);
+
+    ref.on('value', function (snapshot) {
         allNewsCache = snapshot.val() || {};
+        try {
+            if (!isJournalistPage) {
+                sessionStorage.setItem('lumi_news_cache_v1', JSON.stringify(allNewsCache));
+            }
+        } catch (e) {}
         processAndRenderNews();
+    }, function (err) {
+        console.error('News listener error:', err);
+        if (feed && !Object.keys(allNewsCache).length) {
+            feed.innerHTML = '<p style="text-align:center; padding:20px;">News load korte somossa hoyeche. Retry koro.</p>';
+        }
     });
 }
 
-// 4. Optimized Main Render Function with Cached Search & Filter
+// 4. Optimized Main Render Function
 function processAndRenderNews() {
     const feed = document.getElementById('newsFeed');
     if (!feed) return;
@@ -505,7 +521,6 @@ function processAndRenderNews() {
             commentCount: commentCount
         });
 
-        // --- SEARCH FILTERING ---
         if (query) {
             const titleText = (newsItem.title || '').toLowerCase();
             const contentText = (newsItem.content || '').toLowerCase();
@@ -525,30 +540,22 @@ function processAndRenderNews() {
         return;
     }
 
-    // --- SORTING FILTER ---
     currentList.sort(function (a, b) {
         const timeA = a.timestamp || 0;
         const timeB = b.timestamp || 0;
 
-        if (filterVal === 'upvotes') {
-            return b.upVotes - a.upVotes;
-        } else if (filterVal === 'downvotes') {
-            return b.downVotes - a.downVotes;
-        } else if (filterVal === 'commented') {
-            return b.commentCount - a.commentCount;
-        } else if (filterVal === 'oldest') {
-            return timeA - timeB;
-        } else if (filterVal === 'latest') {
-            return timeB - timeA;
-        } else { // 'alltime' (default)
-            return timeB - timeA;
-        }
+        if (filterVal === 'upvotes') return b.upVotes - a.upVotes;
+        if (filterVal === 'downvotes') return b.downVotes - a.downVotes;
+        if (filterVal === 'commented') return b.commentCount - a.commentCount;
+        if (filterVal === 'oldest') return timeA - timeB;
+        if (filterVal === 'latest') return timeB - timeA;
+        return timeB - timeA;
     });
 
     sortedNewsKeys = currentList.map(function (item) { return item.id; });
 
     const uiState = captureUiState();
-    feed.innerHTML = '';
+    const fragment = document.createDocumentFragment();
 
     sortedNewsKeys.forEach(function (id) {
         const item = currentList.find(function(x) { return x.id === id; });
@@ -567,7 +574,6 @@ function processAndRenderNews() {
             }
         }
 
-        // Drop cap & Markdown parsing combined
         const content = String(item.content || '');
         let firstLetter = content.charAt(0);
         let restOfContent = content.slice(1);
@@ -594,7 +600,7 @@ function processAndRenderNews() {
                 ${delBtn}
             </div>
             <p style="text-align:right; font-size:0.8rem; margin:5px 0; font-style: italic;">Pub: ${escapeHtml(item.date || '')}</p>
-            ${imgSrc ? `<img src="${escapeHtml(imgSrc)}" loading="lazy" style="width:100%; border:1px solid #000; margin:10px 0;">` : ''}
+            ${imgSrc ? `<img src="${escapeHtml(imgSrc)}" loading="lazy" decoding="async" style="width:100%; border:1px solid #000; margin:10px 0;">` : ''}
             <p style="text-align:justify; line-height:1.6; font-size: 1.05rem;">
                 <span class="drop-cap">${escapeHtml(firstLetter)}</span>${restHtml}
             </p>
@@ -656,8 +662,11 @@ function processAndRenderNews() {
                 </div>
             </div>
         `;
-        feed.appendChild(art);
+        fragment.appendChild(art);
     });
+
+    feed.innerHTML = '';
+    feed.appendChild(fragment);
 
     restoreUiState(uiState);
 }
@@ -757,7 +766,7 @@ function addReply(newsId, commentId) {
     });
 }
 
-// Protected Delete: own posts only (Admin can delete all) - FIXED
+// Protected Delete: own posts only (Admin can delete all)
 function del(id) {
     db.ref('news_portal/' + id).once('value').then(function (snapshot) {
         const post = snapshot.val();
@@ -769,9 +778,7 @@ function del(id) {
         }
 
         if (confirm("Are you sure you want to delete this article?")) {
-            db.ref('news_portal/' + id).remove().then(function() {
-                // Success
-            }).catch(function(err) {
+            db.ref('news_portal/' + id).remove().catch(function(err) {
                 console.error("Firebase Remove Error:", err);
                 alert("Delete korte somossa hoyeche!");
             });
@@ -794,7 +801,6 @@ function updateBreaking() {
         return;
     }
 
-    // Database level check for Admin role before updating breaking news
     db.ref('users/' + lumiUserKey).once('value').then(function(snapshot) {
         const userData = snapshot.val();
         if (!userData || userData.role !== 'journalist' || userData.journalistRole !== 'admin') {
@@ -871,16 +877,20 @@ async function getTheWeather() {
     }
 }
 
-// 6. Start everything
+// 6. Start everything (staggered non-blocking startup)
 const originalOnload = window.onload;
 window.onload = function () {
     console.log("App Started...");
-    initNewsListener(); // Optimized cached listener start
-    initAdsRotation();
+    initNewsListener();
     updateClocks();
     setInterval(updateClocks, 1000);
     listenBreaking();
-    getTheWeather();
+
+    setTimeout(function () {
+        initAdsRotation();
+        getTheWeather();
+    }, 300);
+
     setInterval(getTheWeather, 30 * 60 * 1000);
     if (originalOnload) originalOnload();
 };
@@ -922,27 +932,16 @@ function formatText(openTag, closeTag) {
     textarea.setSelectionRange(start + openTag.length, start + openTag.length + selectedText.length);
 }
 
-// Simple Markdown to HTML Parser (Underline, Bold, Italic without Quote)
+// Simple Markdown to HTML Parser
 function parseMarkdown(text) {
     if (!text) return '';
 
     let parsed = String(text);
-
-    // XSS Protection safe substitution for allowed formatting tags
     parsed = parsed.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-    // Underline: <u>text</u> -> convert back to HTML tags safely
     parsed = parsed.replace(/&lt;u&gt;(.*?)&lt;\/u&gt;/g, '<u>$1</u>');
-
-    // Bold: **text**
     parsed = parsed.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-
-    // Italic: *text*
     parsed = parsed.replace(/\*(.*?)\*/g, '<em>$1</em>');
-
-    // Line breaks
     parsed = parsed.replace(/\n/g, '<br>');
-
     return parsed;
 }
 
@@ -952,7 +951,7 @@ let currentStationUrl = "https://stream.zeno.fm/0r0xa792kwzuv";
 
 // --- VICE CITY FM (6H 8M 57S / 24H LOOP + LATE-JOIN SYNC) ---
 const VICE_CITY_FM_URL = "https://www.dropbox.com/scl/fi/436hgv9s8hlvwu2evy33n/Vice-City-FM-GTA-6-I-Official-Radio-Station.-yebovl.mp3?rlkey=zd1pkzvstjahmfe5u4bqf1539&st=qjm9f362&raw=1";
-const VICE_CITY_FM_DURATION_SEC = (6 * 3600) + (8 * 60) + 57; // 22137 seconds
+const VICE_CITY_FM_DURATION_SEC = (6 * 3600) + (8 * 60) + 57;
 
 let isViceCityFmActive = false;
 
@@ -1041,7 +1040,6 @@ function toggleStationMenu(e) {
     menu.style.display = (menu.style.display === 'flex') ? 'none' : 'flex';
 }
 
-// পেজের অন্য কোথাও ক্লিক করলে মেনুটি অটোমেটিক বন্ধ হয়ে যাবে
 document.addEventListener('click', function() {
     const menu = document.getElementById('stationDropUpList');
     if (menu && menu.style.display === 'flex') {
@@ -1154,7 +1152,6 @@ function toggleFeedbackModal() {
         modal = document.getElementById('feedbackModal');
     }
 
-    // মোডাল খোলার সাথে সাথে ডাটাবেজ থেকে ফিডব্যাকগুলো লোড করে দেখাবে
     if (modal.style.display !== 'flex') {
         loadFeedbacks();
         modal.style.display = 'flex';
@@ -1169,25 +1166,21 @@ function createFeedbackModal() {
     const modalHtml = `
         <div id="feedbackModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); z-index:10000; justify-content:center; align-items:center; font-family:monospace; box-sizing:border-box; padding: 10px;">
             <div style="background:#fdfbf7; border:2px solid #000; width:100%; max-width:450px; max-height:85vh; padding:15px; box-shadow:4px 4px 0px rgba(0,0,0,0.8); display:flex; flex-direction:column; box-sizing:border-box;">
-
                 <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #000; padding-bottom:8px; margin-bottom:12px; flex-shrink:0;">
                     <h3 style="margin:0; font-family:serif; font-size:1.05rem;"><i class="fa-solid fa-envelope" style="margin-right:6px;"></i> READER FEEDBACK & IDEAS</h3>
                     <button onclick="toggleFeedbackModal()" style="background:none; border:none; font-weight:bold; font-size:1.2rem; cursor:pointer;">[X]</button>
                 </div>
 
-                <!-- Submission Form -->
                 <div style="margin-bottom:12px; flex-shrink:0;">
                     <label style="font-size:0.75rem; font-weight:bold; display:block; margin-bottom:4px;">SUBMIT YOUR IDEA/FEEDBACK:</label>
                     <textarea id="feedbackText" rows="3" placeholder="Write your suggestion here..." style="width:100%; padding:8px; border:1px solid #000; background:#fff; font-family:inherit; font-size:0.8rem; box-sizing:border-box;"></textarea>
                     <button onclick="submitFeedback()" style="width:100%; margin-top:6px; background:#000; color:#fff; border:1px solid #000; padding:6px; font-weight:bold; cursor:pointer; font-family:serif; text-transform:uppercase; font-size:0.8rem;">SUBMIT FEEDBACK</button>
                 </div>
 
-                <!-- Feedbacks List Container (Visible to all) -->
                 <div style="font-size:0.8rem; font-weight:bold; margin-bottom:4px; text-transform:uppercase; border-top:1px dashed #000; padding-top:8px;">Recent Feedbacks (${isJournalist ? 'Journalist Management Mode' : 'Public View'})</div>
                 <div id="feedbackListContainer" style="overflow-y:auto; flex-grow:1; display:flex; flex-direction:column; gap:8px; max-height:220px; padding-right:2px;">
                     <p style="font-style:italic; font-size:0.75rem; color:#666; text-align:center;">Loading feedbacks...</p>
                 </div>
-
             </div>
         </div>
     `;
@@ -1195,7 +1188,6 @@ function createFeedbackModal() {
 }
 
 function submitFeedback() {
-    // গেস্ট চেক: গেস্ট বা আনলগইনড কেউ ফিডব্যাক দিতে পারবে না
     if (!currentUser || currentUser === 'Anonymous' || currentUser === 'Guest' || lumiRole === 'guest') {
         alert("❌ Feedback dite prothome login koro!");
         window.location.href = "index.html";
@@ -1216,7 +1208,7 @@ function submitFeedback() {
         authorKey: lumiUserKey,
         text: text,
         timestamp: Date.now(),
-        status: 'active' // active or struck
+        status: 'active'
     }).then(function() {
         alert("Feedback submitted successfully!");
         textInput.value = '';
@@ -1231,7 +1223,7 @@ function loadFeedbacks() {
     const container = document.getElementById('feedbackListContainer');
     if (!container) return;
 
-    db.ref('reader_feedback').orderByChild('timestamp').once('value').then(function(snapshot) {
+    db.ref('reader_feedback').orderByChild('timestamp').limitToLast(30).once('value').then(function(snapshot) {
         const data = snapshot.val();
         if (!data) {
             container.innerHTML = '<p style="font-style:italic; font-size:0.75rem; color:#666; text-align:center;">No feedback submitted yet.</p>';
@@ -1244,7 +1236,6 @@ function loadFeedbacks() {
             list.push(Object.assign({ id: key }, data[key]));
         });
 
-        // নতুনগুলো উপরে দেখানোর জন্য সোর্ট
         list.sort(function(a, b) { return b.timestamp - a.timestamp; });
 
         const isJournalist = (lumiRole === 'journalist');
@@ -1255,14 +1246,11 @@ function loadFeedbacks() {
             const text = escapeHtml(item.text || '');
             const isStruck = item.status === 'struck';
 
-            // পারমিশন চেক:
-            // ১. Strike বাটন শুধু সাংবাদিকরা দেখতে পাবে
             let strikeBtn = '';
             if (isJournalist) {
                 strikeBtn = `<button onclick="toggleStrikeFeedback('${safeId}', '${item.status || 'active'}')" style="background:#f2e9d2; border:1px solid #000; font-size:0.65rem; cursor:pointer; padding:2px 6px; font-weight:bold;">${isStruck ? 'UNSTRIKE' : 'STRIKE'}</button>`;
             }
 
-            // ২. Delete বাটন শুধু তখনই দেখাবে যদি সে সাংবাদিক হয় অথবা ফিডব্যাকটি তার নিজের দেওয়া হয় (অন্যের ফিডব্যাক ডিলিট করতে পারবে না)
             let deleteBtn = '';
             if (isJournalist || item.authorKey === lumiUserKey || currentUser === item.author) {
                 deleteBtn = `<button onclick="deleteFeedback('${safeId}')" style="background:#fee2e2; border:1px solid #ef4444; color:#ef4444; font-size:0.65rem; cursor:pointer; padding:2px 6px; font-weight:bold;">DELETE</button>`;
