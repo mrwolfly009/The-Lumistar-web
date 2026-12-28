@@ -1,4 +1,4 @@
-// --- Lumistar Authentication System v2 (Updated with Viewer Passwords) ---
+// --- Lumistar Authentication System v2.2 (Fixed & Hardened) ---
 
 // SHA-256 hashes of the secret codes (not the codes themselves)
 const ADMIN_CODE_HASH  = "2ee7303086048e3f035f97b34fd29e6e4a748adb6b6607d985999833f8d03154";
@@ -9,7 +9,7 @@ const ADMIN_CAN_DELETE_ALL = true;
 
 // ---------- Helpers ----------
 async function sha256(text) {
-    const data = new TextEncoder().encode(text);
+    const data = new TextEncoder().encode(String(text));
     const buf = await crypto.subtle.digest('SHA-256', data);
     return Array.from(new Uint8Array(buf))
         .map(b => b.toString(16).padStart(2, '0')).join('');
@@ -23,7 +23,48 @@ function makeSalt() {
 
 // Firebase keys cannot contain . # $ [ ] /
 function makeKey(name) {
-    return name.replace(/[.#$\[\]\/]/g, '_');
+    return String(name || '').replace(/[.#$\[\]\/]/g, '_');
+}
+
+function getDbInstance() {
+    if (typeof db !== 'undefined' && db) return db;
+    if (typeof firebase !== 'undefined' && firebase.apps && firebase.apps.length) {
+        return firebase.database();
+    }
+    return null;
+}
+
+async function syncAuthUidRole(userData, nameKey) {
+    try {
+        if (typeof firebase === 'undefined' || !firebase.auth) return;
+        const auth = firebase.auth();
+        let user = auth.currentUser;
+
+        if (!user && typeof auth.signInAnonymously === 'function') {
+            const cred = await auth.signInAnonymously();
+            user = cred && cred.user;
+        }
+
+        const database = getDbInstance();
+        if (user && user.uid && database) {
+            const role = userData.role === 'journalist' ? 'journalist' : 'viewer';
+            const journalistRole = role === 'journalist'
+                ? (userData.journalistRole === 'admin' ? 'admin' : 'junior')
+                : '';
+
+            await database.ref('users/' + user.uid).update({
+                name: userData.name || nameKey,
+                profileKey: nameKey,
+                role: role,
+                journalistRole: journalistRole,
+                updatedAt: Date.now()
+            });
+
+            try { localStorage.setItem('lumiAuthUid', user.uid); } catch (e) {}
+        }
+    } catch (e) {
+        console.warn('UID role sync skipped:', e && e.message);
+    }
 }
 
 // ---------- Main login / register ----------
@@ -33,7 +74,11 @@ async function handleAuth(type) {
         return;
     }
 
-    const db = firebase.database();
+    const database = getDbInstance();
+    if (!database) {
+        alert("Firebase Database initialize hoyni!");
+        return;
+    }
 
     const nameInput = document.getElementById('uName');
     const passInput = document.getElementById('uPass');
@@ -44,16 +89,15 @@ async function handleAuth(type) {
 
     const rawName = nameInput.value.trim();
     const key = makeKey(rawName);
-    const pass = passInput ? passInput.value.trim() : ""; // Added .trim() for clean password handling
+    const pass = passInput ? passInput.value.trim() : "";
     const code = secretCodeInput ? secretCodeInput.value.trim() : "";
-    const isJournalist = jRadio ? jRadio.checked : false;
+    const isJournalist = !!(jRadio && jRadio.checked);
 
-    if (!rawName) {
+    if (!rawName || !key) {
         alert("Oi! Name toh likho agey.");
         return;
     }
-    
-    // Updated: Ekhon Viewer ba Journalist shobar jonnoi Password dewa mandatory kora holo
+
     if (!pass) {
         alert("Password dewa mandatory! Password likho.");
         return;
@@ -61,19 +105,18 @@ async function handleAuth(type) {
 
     try {
         if (type === 'register') {
-            await registerUser(db, key, rawName, pass, code, isJournalist);
+            await registerUser(database, key, rawName, pass, code, isJournalist);
         } else if (type === 'login') {
-            await loginUser(db, key, rawName, pass, isJournalist);
+            await loginUser(database, key, rawName, pass, isJournalist);
         }
     } catch (err) {
         console.error("Auth Error:", err);
-        alert("Database Error! Rules check koro.");
+        alert("Database Error! Rules ba connection check koro.");
     }
 }
 
 // ---------- Registration ----------
-async function registerUser(db, key, rawName, pass, code, isJournalist) {
-    // Viewer-der o password thakbe, tai password length check shobar jonno প্রযোজ্য
+async function registerUser(database, key, rawName, pass, code, isJournalist) {
     if (pass.length < 6) {
         alert("Password kompokkhe 6 okkhor hote hobe.");
         return;
@@ -87,6 +130,10 @@ async function registerUser(db, key, rawName, pass, code, isJournalist) {
     };
 
     if (isJournalist) {
+        if (!code) {
+            alert("Journalist hishabe register korte secret code dao.");
+            return;
+        }
         const codeHash = await sha256(code);
         if (codeHash === ADMIN_CODE_HASH) {
             newUser.journalistRole = 'admin';
@@ -96,20 +143,18 @@ async function registerUser(db, key, rawName, pass, code, isJournalist) {
             alert("❌ Vul Secret Journalist Code! Apni journalist hishabe register korte parben na.");
             return;
         }
-
         newUser.role = 'journalist';
     }
 
-    // Shob user (Viewer ebong Journalist) er jonnoi salt ar password hash generate hobe
     newUser.salt = makeSalt();
     newUser.passwordHash = await sha256(newUser.salt + ':' + pass);
 
-    // Transaction: only create if the name is not taken
-    const result = await db.ref('users/' + key).transaction(current => {
+    const result = await database.ref('users/' + key).transaction(current => {
         return current === null ? newUser : undefined;
     });
 
     if (result.committed) {
+        await syncAuthUidRole(newUser, key);
         alert("Registration Successful! Ebar LOGIN-e click koro.");
     } else {
         alert("Eii nam-e agei account ache! Onno nam use koro ba login koro.");
@@ -117,8 +162,8 @@ async function registerUser(db, key, rawName, pass, code, isJournalist) {
 }
 
 // ---------- Login ----------
-async function loginUser(db, key, rawName, pass, isJournalist) {
-    const snapshot = await db.ref('users/' + key).once('value');
+async function loginUser(database, key, rawName, pass, isJournalist) {
+    const snapshot = await database.ref('users/' + key).once('value');
     const userData = snapshot.val();
 
     if (!userData) {
@@ -134,19 +179,18 @@ async function loginUser(db, key, rawName, pass, isJournalist) {
 
     let ok = false;
 
-    // Viewer ebong Journalist duijon user-er khetrei password hash verify kora hobe
-    if (userData.passwordHash) {
+    if (userData.passwordHash && userData.salt) {
         ok = (await sha256(userData.salt + ':' + pass)) === userData.passwordHash;
-    } else if (userData.password !== undefined) {
-        // Old account with plain-text password: check, then upgrade to hash
-        ok = (userData.password === pass);
+    } else if (userData.password !== undefined && userData.password !== null) {
+        ok = (String(userData.password) === pass);
         if (ok) {
             const salt = makeSalt();
-            await db.ref('users/' + key).update({
+            await database.ref('users/' + key).update({
                 salt: salt,
                 passwordHash: await sha256(salt + ':' + pass),
                 password: null
             });
+            userData.salt = salt;
         }
     }
 
@@ -155,13 +199,16 @@ async function loginUser(db, key, rawName, pass, isJournalist) {
         return;
     }
 
-    // Save session
+    const normalizedJournalistRole = userData.role === 'journalist'
+        ? (userData.journalistRole === 'admin' ? 'admin' : 'junior')
+        : '';
+
     try {
         localStorage.setItem('currentUser', userData.name || rawName);
         localStorage.setItem('currentUserKey', key);
         localStorage.setItem('userRole', userData.role);
         if (userData.role === 'journalist') {
-            localStorage.setItem('journalistRole', userData.journalistRole || 'junior');
+            localStorage.setItem('journalistRole', normalizedJournalistRole);
         } else {
             localStorage.removeItem('journalistRole');
         }
@@ -170,6 +217,7 @@ async function loginUser(db, key, rawName, pass, isJournalist) {
         return;
     }
 
+    await syncAuthUidRole(Object.assign({}, userData, { journalistRole: normalizedJournalistRole }), key);
     window.location.replace(userData.role === 'journalist' ? "journalist.html" : "viewer.html");
 }
 
@@ -180,14 +228,14 @@ function getSession() {
             user: localStorage.getItem('currentUser'),
             key: localStorage.getItem('currentUserKey'),
             role: localStorage.getItem('userRole'),
-            journalistRole: localStorage.getItem('journalistRole')
+            journalistRole: localStorage.getItem('journalistRole'),
+            uid: localStorage.getItem('lumiAuthUid')
         };
     } catch (e) {
-        return { user: null, key: null, role: null, journalistRole: null };
+        return { user: null, key: null, role: null, journalistRole: null, uid: null };
     }
 }
 
-// Call at the top of a page: requireLogin(['journalist']) or requireLogin()
 function requireLogin(allowedRoles) {
     const s = getSession();
     const roleOk = !allowedRoles || allowedRoles.includes(s.role);
@@ -203,13 +251,17 @@ function isAdmin() {
     return s.role === 'journalist' && s.journalistRole === 'admin';
 }
 
-// Can the current user delete a news item written by authorKey?
+function isJunior() {
+    const s = getSession();
+    return s.role === 'journalist' && s.journalistRole !== 'admin';
+}
+
 function canDeleteNews(authorKey) {
     const s = getSession();
     if (s.role !== 'journalist') return false;
     if (ADMIN_CAN_DELETE_ALL && s.journalistRole === 'admin') return true;
     if (!authorKey) return false;
-    return authorKey === s.key;
+    return authorKey === s.key || (s.uid && authorKey === s.uid);
 }
 
 // ---------- Logout ----------
@@ -220,6 +272,10 @@ function logout() {
             localStorage.removeItem('currentUserKey');
             localStorage.removeItem('userRole');
             localStorage.removeItem('journalistRole');
+            localStorage.removeItem('lumiAuthUid');
+            if (typeof firebase !== 'undefined' && firebase.auth && firebase.auth().currentUser) {
+                firebase.auth().signOut().catch(() => {});
+            }
         } catch (e) {}
         window.location.replace("index.html");
     }
