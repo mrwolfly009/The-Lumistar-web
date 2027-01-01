@@ -3,11 +3,37 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>The Lumistar - Viewer Mode</title>
+    <title>The Lumistar</title>
     
     <!-- Hide the page until login is verified -->
     <style>
         html.auth-pending body { visibility: hidden; }
+        .load-more-wrap {
+            text-align: center;
+            margin: 25px 0 10px 0;
+            font-family: monospace;
+        }
+        #loadMoreBtn {
+            background: #fdfbf7;
+            color: #000;
+            border: 2px solid #000;
+            padding: 10px 22px;
+            font-weight: bold;
+            font-family: inherit;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            cursor: pointer;
+            box-shadow: 3px 3px 0px rgba(0,0,0,0.85);
+            display: none;
+        }
+        #loadMoreBtn:hover:not(:disabled) {
+            background: #000;
+            color: #fdfbf7;
+        }
+        #loadMoreBtn:disabled {
+            opacity: 0.65;
+            cursor: not-allowed;
+        }
     </style>
     
     <link rel="stylesheet" href="style.css">
@@ -123,6 +149,12 @@
     </div>
 </main>
 
+<!-- Pagination / Load More Controls -->
+<div id="loadMoreContainer" class="load-more-wrap">
+    <button type="button" id="loadMoreBtn" onclick="loadMoreNews()">Load more news</button>
+    <div id="loadMoreStatus" style="font-size: 0.75rem; color: #444; margin-top: 8px;"></div>
+</div>
+
     <footer style="margin-top: 50px; text-align: center; border-top: 1px solid #000; padding-top: 20px;">
         <div style="font-size: 0.8rem; margin-bottom: 10px;">
             ABOUT US | CONTACT | PRIVACY POLICY | ARCHIVE
@@ -151,8 +183,8 @@
             <div onclick="selectStation('https://stream.zeno.fm/0r0xa792kwzuv', 'Lofi Chill Radio')" style="padding: 9px 12px; border-bottom: 1px solid #333; cursor: pointer; color: #f4ecd8; font-size: 0.82rem;">Lofi Chill Radio</div>
             <div onclick="selectStation('https://icecast.radiofrance.fr/fip-midfi.mp3', 'FIP Vintage Mix')" style="padding: 9px 12px; border-bottom: 1px solid #333; cursor: pointer; color: #f4ecd8; font-size: 0.82rem;">FIP Vintage Mix</div>
             <div onclick="selectStation('https://stream.zeno.fm/f3wvbbqmdg8uv', 'Classic Jazz FM')" style="padding: 9px 12px; border-bottom: 1px solid #333; cursor: pointer; color: #f4ecd8; font-size: 0.82rem;">Classic Jazz FM</div>
-            <div onclick="selectStation('http://118.179.219.244:8000/;?n=d70ecddb2aebf420177c', 'Dhaka_FM')" style="padding: 9px 12px;border-bottom: 1px solid #333; cursor: pointer; color: #f4ecd8; font-size: 0.82rem;">Dhaka FM</div>
-            <div onclick="selectStation('https://radio.mellowbangla.com/stream', 'Mellow FM')" style="padding: 9px 12px; border-bottom: 1px solid #333;cursor: pointer; color: #f4ecd8; font-size: 0.82rem;">Mellow FM</div>
+          <div onclick="selectStation('http://118.179.219.244:8000/;?n=d70ecddb2aebf420177c', 'Dhaka_FM')" style="padding: 9px 12px;border-bottom: 1px solid #333; cursor: pointer; color: #f4ecd8; font-size: 0.82rem;">Dhaka FM</div>
+<div onclick="selectStation('https://radio.mellowbangla.com/stream', 'Mellow FM')" style="padding: 9px 12px; border-bottom: 1px solid #333;cursor: pointer; color: #f4ecd8; font-size: 0.82rem;">Mellow FM</div>
           <div onclick="selectStation('https://radiofoorti.fm/api/stream', 'Radio Foorti')" style="padding: 9px 12px;border-bottom: 1px solid #333; cursor: pointer; color: #f4ecd8; font-size: 0.82rem;">Radio Foorti</div>
           <div onclick="selectStation('https://stream-156.zeno.fm/be5bqmk1k18uv?zt=eyJhbGciOiJIUzI1NiJ9.eyJzdHJlYW0iOiJiZTVicW1rMWsxOHV2IiwiaG9zdCI6InN0cmVhbS0xNTYuemVuby5mbSIsInJ0dGwiOjUsImp0aSI6IjB1c0x1ZURGVEhTR0EwSDE1N2VBVmciLCJpYXQiOjE3MzU0NTM5MjQsImV4cCI6MTczNTQ1Mzk4NH0.vjlgqsHzQRt-_2T0LIHscJkAVHXd8hYV8Z6NDvvEWYk', 'Radio Bhumi')" style="padding: 9px 12px;border-bottom: 1px solid #333; cursor: pointer; color: #f4ecd8; font-size: 0.82rem;">Radio Bhumi</div>
           <div onclick="selectStation('http://139.59.86.99:12496/stream', 'Jago FM')" style="padding: 9px 12px; border-bottom: 1px solid #333;cursor: pointer; color: #f4ecd8; font-size: 0.82rem;">Jago FM</div>
