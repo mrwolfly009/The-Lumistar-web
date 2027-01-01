@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>The Lumistar - Journalist</title>
+    <title>The Lumistar</title>
 
     <!-- Hide the page until login is verified -->
     <style>
@@ -127,13 +127,16 @@
 </div>
   
 <!-- Rich Text Toolbar -->
-<div style="margin-bottom: 6px; display: flex; gap: 6px;">
+<div style="margin-bottom: 6px; display: flex; gap: 6px; flex-wrap: wrap;">
     <button type="button" onclick="formatText('<u>', '</u>')" style="text-decoration: underline; padding: 4px 10px; cursor: pointer; background: #fdfbf7; border: 1px solid #000; border-radius: 3px;">U</button>
     <button type="button" onclick="formatText('**', '**')" style="font-weight: bold; padding: 4px 12px; cursor: pointer; background: #fdfbf7; border: 1px solid #000; border-radius: 3px;">B</button>
     <button type="button" onclick="formatText('*', '*')" style="font-style: italic; padding: 4px 12px; cursor: pointer; background: #fdfbf7; border: 1px solid #000; border-radius: 3px;">I</button>
+    <button type="button" onclick="insertMarkdownLink()" title="Insert Link" style="padding: 4px 10px; cursor: pointer; background: #fdfbf7; border: 1px solid #000; border-radius: 3px; font-family: monospace; font-size: 0.85rem;">
+        <i class="fa-solid fa-link"></i> Link
+    </button>
 </div>
 
-    <textarea id="cInput" rows="3" placeholder="News-er details ekhane likho..."></textarea>
+    <textarea id="cInput" rows="3" placeholder="News-er details ekhane likho... (Link: [Source](https://...) ba https://...)" style="width: 100%; box-sizing: border-box;"></textarea>
     <button onclick="publish()" class="publish-btn">PUBLISH NEWS</button>
 </div>
 
@@ -183,6 +186,33 @@
 
 <!-- auth.js is already loaded in <head>, so only script.js here -->
 <script src="script.js"></script>
+
+<!-- Link insertion helper for journalist editor -->
+<script>
+    function insertMarkdownLink() {
+        var textarea = document.getElementById('cInput');
+        if (!textarea) return;
+
+        var start = textarea.selectionStart || 0;
+        var end = textarea.selectionEnd || 0;
+        var selectedText = textarea.value.substring(start, end).trim();
+
+        var url = prompt("Link URL dao (https://...):", "https://");
+        if (!url) return;
+        url = url.trim();
+        if (!/^https?:\/\//i.test(url)) {
+            alert("Shudhu http:// ba https:// link dewa jabe!");
+            return;
+        }
+
+        var label = selectedText || prompt("Link-er text/label ki hobe?", "Read source") || "Read source";
+        var snippet = "[" + label + "](" + url + ")";
+
+        textarea.value = textarea.value.substring(0, start) + snippet + textarea.value.substring(end);
+        textarea.focus();
+        textarea.setSelectionRange(start + snippet.length, start + snippet.length);
+    }
+</script>
 
 <!-- Role control: only Admin sees Breaking News and Ads sections -->
 <script>
