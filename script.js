@@ -1,4 +1,4 @@
-// ===== The Lumistar - script.js (v3.2 - 4-Col PC Newspaper Flow) =====
+// ===== The Lumistar - script.js (v3.2 - 4-Col PC Newspaper Flow + Load More + Safe Links) =====
 // NOTE: auth.js must be loaded BEFORE this file.
 
 const firebaseConfig = {
@@ -33,6 +33,14 @@ let allNewsCache = {};
 let sortedNewsKeys = [];
 let currentFilterVal = 'alltime';
 
+// Pagination state for Viewer page
+const VIEWER_PAGE_SIZE = 20;
+const JOURNALIST_PAGE_SIZE = 50;
+let oldestLoadedTs = null;
+let hasMoreNews = true;
+let isLoadingMore = false;
+let hasInitialSnapshot = false;
+
 // ---------- Safety helpers ----------
 function escapeHtml(str) {
     const s = (str === null || str === undefined) ? '' : String(str);
@@ -46,6 +54,12 @@ function safeImageUrl(url) {
     if (/^https?:\/\//i.test(u)) return u;
     if (/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(u)) return u;
     return '';
+}
+
+function safeHttpUrl(url) {
+    const u = String(url || '').trim();
+    if (!/^https?:\/\/[^\s"'<>]+$/i.test(u)) return '';
+    return u;
 }
 
 function setBtn(btn, text, disabled) {
@@ -448,7 +462,47 @@ function handleSearchFilter() {
     processAndRenderNews();
 }
 
-// Initial Listener (fast limit + sessionStorage stale-while-revalidate)
+// --- Pagination Helpers (Viewer Load More) ---
+function computeOldestTimestamp(mapObj) {
+    let minTs = null;
+    Object.values(mapObj || {}).forEach(function (item) {
+        if (item && typeof item.timestamp === 'number' && isFinite(item.timestamp)) {
+            if (minTs === null || item.timestamp < minTs) minTs = item.timestamp;
+        }
+    });
+    return minTs;
+}
+
+function updateLoadMoreUi() {
+    const isJournalistPage = !!document.getElementById('tInput');
+    const btn = document.getElementById('loadMoreBtn');
+    const status = document.getElementById('loadMoreStatus');
+    if (!btn) return;
+
+    if (isJournalistPage) {
+        btn.style.display = 'none';
+        if (status) status.innerText = '';
+        return;
+    }
+
+    const loadedCount = Object.keys(allNewsCache || {}).length;
+    if (!hasMoreNews) {
+        btn.style.display = 'none';
+        if (status) {
+            status.innerText = loadedCount > 0 ? ('Showing all loaded news (' + loadedCount + ').') : '';
+        }
+        return;
+    }
+
+    btn.style.display = 'inline-block';
+    btn.disabled = isLoadingMore || oldestLoadedTs === null;
+    btn.innerText = isLoadingMore ? 'Loading older news...' : 'Load more news';
+    if (status) {
+        status.innerText = loadedCount > 0 ? ('Loaded ' + loadedCount + ' articles so far.') : '';
+    }
+}
+
+// Initial Listener (fast limit + sessionStorage stale-while-revalidate + Load More)
 function initNewsListener() {
     const feed = document.getElementById('newsFeed');
     const isJournalistPage = !!document.getElementById('tInput');
@@ -456,29 +510,103 @@ function initNewsListener() {
     try {
         const cached = sessionStorage.getItem('lumi_news_cache_v1');
         if (cached && !isJournalistPage) {
-            allNewsCache = JSON.parse(cached) || {};
-            processAndRenderNews();
+            const parsed = JSON.parse(cached) || {};
+            if (Object.keys(parsed).length > 0) {
+                allNewsCache = Object.assign({}, parsed);
+                oldestLoadedTs = computeOldestTimestamp(allNewsCache);
+                processAndRenderNews();
+                updateLoadMoreUi();
+            }
         }
     } catch (e) {}
 
     const ref = isJournalistPage
-        ? db.ref('news_portal').orderByChild('timestamp').limitToLast(50)
-        : db.ref('news_portal').orderByChild('timestamp').limitToLast(20);
+        ? db.ref('news_portal').orderByChild('timestamp').limitToLast(JOURNALIST_PAGE_SIZE)
+        : db.ref('news_portal').orderByChild('timestamp').limitToLast(VIEWER_PAGE_SIZE);
 
     ref.on('value', function (snapshot) {
-        allNewsCache = snapshot.val() || {};
+        const latestBatch = snapshot.val() || {};
+        const batchKeys = Object.keys(latestBatch);
+
+        if (isJournalistPage) {
+            allNewsCache = latestBatch;
+            processAndRenderNews();
+            updateLoadMoreUi();
+            return;
+        }
+
+        // Preserve any older paginated items already loaded via loadMoreNews()
+        allNewsCache = Object.assign({}, allNewsCache, latestBatch);
+
+        const batchMinTs = computeOldestTimestamp(latestBatch);
+        if (!hasInitialSnapshot || oldestLoadedTs === null) {
+            oldestLoadedTs = batchMinTs;
+        } else if (batchMinTs !== null && batchMinTs < oldestLoadedTs) {
+            oldestLoadedTs = batchMinTs;
+        }
+
+        if (!hasInitialSnapshot) {
+            hasMoreNews = batchKeys.length >= VIEWER_PAGE_SIZE;
+            hasInitialSnapshot = true;
+        } else if (batchKeys.length === 0 && Object.keys(allNewsCache).length === 0) {
+            hasMoreNews = false;
+        }
+
         try {
-            if (!isJournalistPage) {
-                sessionStorage.setItem('lumi_news_cache_v1', JSON.stringify(allNewsCache));
+            if (batchKeys.length > 0) {
+                sessionStorage.setItem('lumi_news_cache_v1', JSON.stringify(latestBatch));
             }
         } catch (e) {}
+
         processAndRenderNews();
+        updateLoadMoreUi();
     }, function (err) {
         console.error('News listener error:', err);
         if (feed && !Object.keys(allNewsCache).length) {
             feed.innerHTML = '<p style="text-align:center; padding:20px;">News load korte somossa hoyeche. Retry koro.</p>';
         }
+        updateLoadMoreUi();
     });
+}
+
+function loadMoreNews() {
+    const isJournalistPage = !!document.getElementById('tInput');
+    if (isJournalistPage || isLoadingMore || !hasMoreNews || oldestLoadedTs === null) return;
+
+    isLoadingMore = true;
+    updateLoadMoreUi();
+
+    db.ref('news_portal')
+        .orderByChild('timestamp')
+        .endAt(oldestLoadedTs - 1)
+        .limitToLast(VIEWER_PAGE_SIZE)
+        .once('value')
+        .then(function (snapshot) {
+            const olderBatch = snapshot.val() || {};
+            const keys = Object.keys(olderBatch);
+
+            if (keys.length === 0) {
+                hasMoreNews = false;
+            } else {
+                allNewsCache = Object.assign({}, olderBatch, allNewsCache);
+                const olderMinTs = computeOldestTimestamp(olderBatch);
+                if (olderMinTs !== null) {
+                    oldestLoadedTs = (oldestLoadedTs === null) ? olderMinTs : Math.min(oldestLoadedTs, olderMinTs);
+                }
+                if (keys.length < VIEWER_PAGE_SIZE) {
+                    hasMoreNews = false;
+                }
+                processAndRenderNews();
+            }
+        })
+        .catch(function (err) {
+            console.error('Load more error:', err);
+            alert("Purano news load korte somossa hoyeche!");
+        })
+        .finally(function () {
+            isLoadingMore = false;
+            updateLoadMoreUi();
+        });
 }
 
 // Build single news article element (unchanged markup & features)
@@ -820,7 +948,11 @@ function del(id) {
         }
 
         if (confirm("Are you sure you want to delete this article?")) {
-            db.ref('news_portal/' + id).remove().catch(function(err) {
+            db.ref('news_portal/' + id).remove().then(function () {
+                delete allNewsCache[id];
+                processAndRenderNews();
+                updateLoadMoreUi();
+            }).catch(function(err) {
                 console.error("Firebase Remove Error:", err);
                 alert("Delete korte somossa hoyeche!");
             });
@@ -974,15 +1106,70 @@ function formatText(openTag, closeTag) {
     textarea.setSelectionRange(start + openTag.length, start + openTag.length + selectedText.length);
 }
 
-// Simple Markdown to HTML Parser
+// Markdown + Safe Link Parser (Markdown links [label](https://...) & plain http/https URLs)
 function parseMarkdown(text) {
     if (!text) return '';
 
+    const tokens = [];
+    function stashHtml(html) {
+        const token = '@@LUMI_TOKEN_' + tokens.length + '@@';
+        tokens.push(html);
+        return token;
+    }
+
     let parsed = String(text);
     parsed = parsed.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    parsed = parsed.replace(/&lt;u&gt;(.*?)&lt;\/u&gt;/g, '<u>$1</u>');
-    parsed = parsed.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-    parsed = parsed.replace(/\*(.*?)\*/g, '<em>$1</em>');
+
+    // 1. Markdown links: [label](https://example.com)
+    parsed = parsed.replace(/\[([^\[\]]+?)\]\((https?:\/\/[^\s<>"']+)\)/gi, function (_, label, url) {
+        const safeUrl = safeHttpUrl(url);
+        if (!safeUrl) return label;
+        return stashHtml(
+            '<a href="' + escapeHtml(safeUrl) + '" target="_blank" rel="noopener noreferrer" style="color:#0f4c81; text-decoration:underline; word-break:break-word;">' +
+            label +
+            '</a>'
+        );
+    });
+
+    // 2. Underline: <u>text</u>
+    parsed = parsed.replace(/&lt;u&gt;([\s\S]*?)&lt;\/u&gt;/gi, function (_, inner) {
+        return stashHtml('<u>' + inner + '</u>');
+    });
+
+    // 3. Bold: **text**
+    parsed = parsed.replace(/\*\*([\s\S]*?)\*\*/g, function (_, inner) {
+        return stashHtml('<strong>' + inner + '</strong>');
+    });
+
+    // 4. Italic: *text*
+    parsed = parsed.replace(/\*([^*\n]+?)\*/g, function (_, inner) {
+        return stashHtml('<em>' + inner + '</em>');
+    });
+
+    // 5. Auto-link bare http/https URLs (trim trailing punctuation)
+    parsed = parsed.replace(/(^|[\s(>])(https?:\/\/[^\s<>"']+)/gi, function (_, prefix, rawUrl) {
+        let cleanUrl = rawUrl;
+        let trailing = '';
+        const matchTrail = cleanUrl.match(/([.,!?;:)\]]+)$/);
+        if (matchTrail) {
+            trailing = matchTrail[1];
+            cleanUrl = cleanUrl.slice(0, -trailing.length);
+        }
+        const safeUrl = safeHttpUrl(cleanUrl);
+        if (!safeUrl) return prefix + rawUrl;
+        return prefix + stashHtml(
+            '<a href="' + escapeHtml(safeUrl) + '" target="_blank" rel="noopener noreferrer" style="color:#0f4c81; text-decoration:underline; word-break:break-word;">' +
+            escapeHtml(safeUrl) +
+            '</a>'
+        ) + trailing;
+    });
+
+    // 6. Restore stashed HTML tokens (and also allow <u>/<strong>/<em> inside link labels)
+    parsed = parsed.replace(/@@LUMI_TOKEN_(\d+)@@/g, function (_, idx) {
+        return tokens[Number(idx)] || '';
+    });
+
+    // 7. Line breaks
     parsed = parsed.replace(/\n/g, '<br>');
     return parsed;
 }
