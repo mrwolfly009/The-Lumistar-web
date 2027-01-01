@@ -16,5 +16,3 @@ jobs:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THE_LUMISTAR_WEB }}
           channelId: live
           projectId: the-lumistar-web
-          site: the-lumistar
-          
