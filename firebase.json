@@ -1,0 +1,11 @@
+{
+  "hosting": {
+    "site": "the-lumistar",
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ]
+  }
+}
